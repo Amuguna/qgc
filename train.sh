@@ -9,6 +9,7 @@ cand_pool_window_sizes=(4 8 16)
 min_num_documents=1 # PwC provides one context per QA
 max_num_documents=1
 compressor_path=meta-llama/Llama-3.1-8B-Instruct # used to initialize compressor parameters
+attn_impl=flash_attention_2 # auto|flash_attention_2|eager|sdpa
 
 # target LLM selector: llama | qwen
 target_lm="llama"
@@ -74,5 +75,6 @@ accelerate launch --config_file config/bf16.yaml \
     --benchmark_metric $benchmark_metric \
     --gold_first_for_kd \
     --random_pool_window_size \
+    --attn_implementation $attn_impl \
     --cand_pool_window_sizes ${cand_pool_window_sizes[@]} \
     | tee ${output_dir}/train.log

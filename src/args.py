@@ -17,6 +17,7 @@ class QGCArguments:
     attn_doc_topp: float = 0.25
     compressor_hidden_size: int = 4096
     lm_model_hidden_size: int = 5120
+    attn_implementation: str = 'auto'  # auto|flash_attention_2|eager|sdpa
     
     # training args
     from_checkpoint: str = None

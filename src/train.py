@@ -4,6 +4,7 @@ from tqdm.auto import tqdm
 
 import torch
 import transformers
+from transformers.utils import is_flash_attn_2_available
 from accelerate import Accelerator
 
 from src.args import QGCArguments
@@ -15,6 +16,21 @@ from src.utils.metrics import benchmark_function_map
 from pooling_layers import PoolingLayer
 
 logger = get_logger(__name__)
+
+
+def resolve_attn_impl(requested: str):
+    """Pick attention backend with graceful fallback."""
+    if requested == 'flash_attention_2':
+        if is_flash_attn_2_available():
+            return 'flash_attention_2'
+        logger.warning('flash_attention_2 requested but not available; falling back to eager')
+        return 'eager'
+    if requested == 'eager':
+        return 'eager'
+    if requested == 'sdpa':
+        return 'sdpa'
+    # auto
+    return 'flash_attention_2' if is_flash_attn_2_available() else 'eager'
 def get_model_param_count(model, trainable_only):
     param_count = 0
     for param in model.parameters():
@@ -85,6 +101,10 @@ def main(args: QGCArguments):
     logger.info('load compressor ...')
     compressor_config = transformers.AutoConfig.from_pretrained(args.compressor_path)
     compressor_config.num_hidden_layers = args.num_compressor_layers
+    attn_impl = resolve_attn_impl(args.attn_implementation)
+    compressor_config.attn_implementation = attn_impl
+    if hasattr(compressor_config, '_flash_attn_2_enabled'):
+        compressor_config._flash_attn_2_enabled = attn_impl == 'flash_attention_2'
     compressor = transformers.LlamaModel.from_pretrained(args.compressor_path, config=compressor_config)
     compressor.resize_token_embeddings(len(cmp_tokenizer))
     with torch.no_grad():
@@ -94,7 +114,10 @@ def main(args: QGCArguments):
     logger.info('load lm_model ...')
     if args.lm_model_name == 'longchat':
         llm_config = transformers.AutoConfig.from_pretrained(args.lm_model_path)
-        llm_config._flash_attn_2_enabled = True
+        llm_attn_impl = resolve_attn_impl(args.attn_implementation)
+        if hasattr(llm_config, '_flash_attn_2_enabled'):
+            llm_config._flash_attn_2_enabled = llm_attn_impl == 'flash_attention_2'
+        llm_config.attn_implementation = llm_attn_impl
         llm_config.use_cache = False
         from src.utils.llama_utils import replace_llama_with_condense
         replace_llama_with_condense(8)
@@ -102,12 +125,17 @@ def main(args: QGCArguments):
 
     elif args.lm_model_name == 'llama':
         llm_config = transformers.AutoConfig.from_pretrained(args.lm_model_path)
-        llm_config._flash_attn_2_enabled = True
+        llm_attn_impl = resolve_attn_impl(args.attn_implementation)
+        if hasattr(llm_config, '_flash_attn_2_enabled'):
+            llm_config._flash_attn_2_enabled = llm_attn_impl == 'flash_attention_2'
+        llm_config.attn_implementation = llm_attn_impl
         llm_config.use_cache = False
         lm_model = transformers.LlamaForCausalLM.from_pretrained(args.lm_model_path, config=llm_config)
 
     elif args.lm_model_name == 'qwen':
         llm_config = transformers.AutoConfig.from_pretrained(args.lm_model_path)
+        llm_attn_impl = resolve_attn_impl(args.attn_implementation)
+        llm_config.attn_implementation = llm_attn_impl
         llm_config.use_cache = False
         lm_model = transformers.AutoModelForCausalLM.from_pretrained(args.lm_model_path, config=llm_config)
     
