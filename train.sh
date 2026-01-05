@@ -5,22 +5,30 @@ compressor_hidden_size=4096
 num_compressor_layers=4
 num_compressor_encoder_layers=2
 pool_window_size=4
-cand_pool_window_sizes=(4 6 8 10)
-min_num_documents=1 # 1 for NQ and TQA, 2 for HQA
-max_num_documents=5
-compressor_path=/path-to-llama-2-7B # used to initial compressor parameters
+cand_pool_window_sizes=(4 8 16)
+min_num_documents=1 # PwC provides one context per QA
+max_num_documents=1
+compressor_path=meta-llama/Llama-3.1-8B-Instruct # used to initialize compressor parameters
 
-# target LLM is LongChat-13B
-lm_model_name=longchat
-lm_model_hidden_size=5120
-lm_model_path=/path-to-longchat-13B
+# target LLM selector: llama | qwen
+target_lm="llama"
+case "$target_lm" in
+    "llama")
+        lm_model_name=llama
+        lm_model_hidden_size=4096
+        lm_model_path=meta-llama/Llama-3.1-8B-Instruct
+        num_attention_heads=32
+        ;;
+    "qwen")
+        lm_model_name=qwen
+        lm_model_hidden_size=3584
+        lm_model_path=Qwen/Qwen2.5-7B-Instruct
+        num_attention_heads=28
+        ;;
+    *) echo "Unknown target_lm: $target_lm"; exit 1;;
+esac
 
-# # target LLM is LLaMA-2-7B
-# lm_model_name=llama
-# lm_model_hidden_size=4096
-# lm_model_path=/path-to-llama-2-7B
-
-data_path=/path-to-dataset
+data_path=/ext_hdd/jyjang/dpc/dataset/PwC/PwC_train.jsonl
 max_steps=20000
 dev_steps=500
 test_steps=500
@@ -45,6 +53,7 @@ accelerate launch --config_file config/bf16.yaml \
     --question_mask_ratio $question_mask_ratio \
     --instruction_name $instruction_name \
     --compressor_hidden_size $compressor_hidden_size \
+    --num_attention_heads $num_attention_heads \
     --lm_model_hidden_size $lm_model_hidden_size \
     --num_compressor_layers $num_compressor_layers \
     --num_compressor_encoder_layers $num_compressor_encoder_layers \

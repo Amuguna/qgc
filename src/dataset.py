@@ -10,11 +10,14 @@ instructions_map = {
 }
 
 def format_document(document, tokenizer, max_tokens):
+    """Truncate and detokenize a document entry or raw string."""
+    if isinstance(document, str):
+        text = document
+    else:
+        text = document['title'] + ' ' + document['text'] if 'title' in document else document['text']
+
     return tokenizer.decode(
-            tokenizer(
-            document['title'] + ' ' + document['text'] if 'title' in document else document['text'],
-            add_special_tokens=False,
-        )['input_ids'][:max_tokens]
+        tokenizer(text, add_special_tokens=False)['input_ids'][:max_tokens]
     )
 
 class TrainDataset(Dataset):
@@ -58,45 +61,59 @@ class TrainDataset(Dataset):
     
     def __getitem__(self, index):
         example = self.dataset[index]
-        question = example['question']
-        
-        neg_documents = [
-            format_document(document, self.cmp_tokenizer, self.max_doc_tokens)
-            for document in example['ctxs'] if document['isgold'] is False
-        ]
+        question = example.get('question') or example.get('prompt') or ''
 
-        if len(neg_documents) > self.max_num_documents:
-            neg_documents = random.sample(neg_documents, k = self.max_num_documents)
+        # PwC-style flat QA examples provide one context + QA pair per line.
+        if 'ctxs' not in example:
+            context = example.get('input') or example.get('context') or ''
+            answer_field = example.get('answer') or example.get('answers', '')
+            if isinstance(answer_field, list):
+                answers = answer_field if len(answer_field) > 0 else ['']
+            else:
+                answers = [answer_field]
+
+            pos_documents = [format_document(context, self.cmp_tokenizer, self.max_doc_tokens)] if context else ['']
+            neg_documents = []
+            target = answers[0]
+
         else:
-            random.shuffle(neg_documents)
+            neg_documents = [
+                format_document(document, self.cmp_tokenizer, self.max_doc_tokens)
+                for document in example['ctxs'] if document['isgold'] is False
+            ]
+
+            if len(neg_documents) > self.max_num_documents:
+                neg_documents = random.sample(neg_documents, k=self.max_num_documents)
+            else:
+                random.shuffle(neg_documents)
+                
+            pos_documents = [
+                format_document(document, self.cmp_tokenizer, self.max_doc_tokens)
+                for document in example['ctxs'] if document['isgold'] is True
+            ]
+
+            if len(pos_documents) > self.num_gold_documents:
+                num_gold_documents = self.num_gold_documents
+                if len(neg_documents) < self.max_num_documents:
+                    num_gold_documents = self.max_num_documents - len(neg_documents)
+                pos_documents = random.sample(pos_documents, k=num_gold_documents)
             
-        pos_documents = [
-            format_document(document, self.cmp_tokenizer, self.max_doc_tokens)
-            for document in example['ctxs'] if document['isgold'] is True
-        ]
+            else:
+                random.shuffle(pos_documents)
 
-        if len(pos_documents) > self.num_gold_documents:
-            num_gold_documents = self.num_gold_documents
-            if len(neg_documents) < self.max_num_documents:
-                num_gold_documents = self.max_num_documents - len(neg_documents)
-            pos_documents = random.sample(pos_documents, k = num_gold_documents)
-        
-        else:
-            random.shuffle(pos_documents)
+            if self.use_answer_as_target:
+                appeared_answer_list = []
+                for answer in example['answers']:
+                    if answer in '\n\n'.join(pos_documents):
+                        appeared_answer_list.append(answer)
 
-        if self.use_answer_as_target:
-            appeared_answer_list = []
-            for answer in example['answers']:
-                if answer in '\n\n'.join(pos_documents):
-                    appeared_answer_list.append(answer)
+                target = random.choice(
+                    appeared_answer_list if appeared_answer_list != [] else example['answers']
+                )
+            else:
+                target = example['target']
 
-            target = random.choice(
-                appeared_answer_list if appeared_answer_list != [] else example['answers']
-            )
-        else:
-            target = example['target']
-
-        answers = example['answers']
+            answers = example['answers']
 
         return {
             'question': question,

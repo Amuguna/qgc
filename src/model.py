@@ -3,7 +3,7 @@ from typing import Optional, List
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from transformers import LlamaForCausalLM, LlamaPreTrainedModel, LlamaModel
+from transformers import AutoModelForCausalLM, PreTrainedModel, LlamaModel
 from src.generation_utils import CCGenerationMixin
 
 
@@ -15,8 +15,8 @@ def expand_mask(mask: torch.Tensor, dtype: torch.dtype, tgt_len: Optional[int] =
     return inverted_mask.masked_fill(inverted_mask.to(torch.bool), torch.finfo(dtype).min)
 
 
-class ModelWithQGC(LlamaPreTrainedModel, CCGenerationMixin):
-    def __init__(self, args, compressor: LlamaModel, pooling_layer, lm_model: LlamaForCausalLM):
+class ModelWithQGC(PreTrainedModel, CCGenerationMixin):
+    def __init__(self, args, compressor: LlamaModel, pooling_layer, lm_model: AutoModelForCausalLM):
         super().__init__(lm_model.config)
         self.args = args
         

@@ -105,6 +105,11 @@ def main(args: QGCArguments):
         llm_config._flash_attn_2_enabled = True
         llm_config.use_cache = False
         lm_model = transformers.LlamaForCausalLM.from_pretrained(args.lm_model_path, config=llm_config)
+
+    elif args.lm_model_name == 'qwen':
+        llm_config = transformers.AutoConfig.from_pretrained(args.lm_model_path)
+        llm_config.use_cache = False
+        lm_model = transformers.AutoModelForCausalLM.from_pretrained(args.lm_model_path, config=llm_config)
     
     else:
         raise NotImplementedError(args.lm_model_name)
